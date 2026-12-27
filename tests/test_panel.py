@@ -86,7 +86,12 @@ def test_mode_ignore_and_priority_edits(server, cfg):
 
 def test_status_carries_the_explain_line(server):
     st = server("GET", "/api/status")[1]
-    assert "explain" in st and st["job"] == {"running": False, "steps": []}
+    assert "explain" in st and st["job"] == {
+        "running": False,
+        "kind": None,
+        "model": None,
+        "steps": [],
+    }
 
 
 def test_empty_gpu_stops_every_workload_and_skips_the_wait(cfg, monkeypatch):

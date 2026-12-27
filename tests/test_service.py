@@ -29,7 +29,7 @@ class FakeWorkload(workloads.Workload):
         self.on, self.stops = False, self.stops + 1
         return [self.name]
 
-    def start(self, cfg, on_done=None):
+    def start(self, cfg, on_fail=None):
         self.on, self.starts = True, self.starts + 1
         return True
 

@@ -126,6 +126,19 @@ select { max-width: 100%; }
     <ol class="steps" id="esteps"></ol>
   </div>
 
+  <div class="card" id="usecard" hidden>
+    <h2>Use another model (LM Studio)</h2>
+    <p class="muted" style="margin:0 0 10px">Pauses <span class="lbl">the model</span>, unloads what LM Studio has
+      loaded and loads the model you pick, for your own tools. <b>Done</b> unloads it and gives the GPU back at once.</p>
+    <div class="btns">
+      <select id="lmsmodel"></select>
+      <button class="primary" id="use">Stop <span class="lbl">the model</span> and load</button>
+      <button id="done">Done: unload, <span class="lbl">the model</span> back</button>
+    </div>
+    <p class="muted" id="lmsloaded" style="margin:8px 0 0"></p>
+    <ol class="steps" id="usteps"></ol>
+  </div>
+
   <div class="grid">
     <div class="card">
       <h2>People with priority</h2>
@@ -211,8 +224,11 @@ function render(d) {
   const ex = d.explain || {};
   $("explain").innerHTML = ex.why && d.state !== "STALE" ? esc(ex.why) + " <b>Next:</b> " + esc(ex.next) +
     (ex.next_at ? " " + esc(countdown(ex.next_at)) : "") + "." : "";
-  $("esteps").innerHTML = (d.job.steps || []).map(s => `<li>${esc(s)}</li>`).join("");
-  $("empty").disabled = d.job.running;
+  const steps = (d.job.steps || []).map(s => `<li>${esc(s)}</li>`).join("");
+  $("esteps").innerHTML = d.job.kind === "use" ? "" : steps;
+  $("usteps").innerHTML = d.job.kind === "use" ? steps : "";
+  $("empty").disabled = $("use").disabled = d.job.running;
+  renderLms(d.lmstudio, d.label);
   const prim = d.workloads.find(w => w.role === "primary");
   $("sub").textContent = (prim ? `${prim.name}: ${prim.running ? "running" : "not running"}` : "No primary model configured") +
     (d.since ? " · since " + ago(d.since) : "");
@@ -269,6 +285,19 @@ function render(d) {
     `<td>${esc(l.event)}</td><td>${esc(l.state)}</td><td>${esc(l.reason)}</td></tr>`).join("");
 }
 
+function renderLms(l, label) {
+  $("usecard").hidden = !l;
+  if (!l) return;
+  document.querySelectorAll("#usecard .lbl").forEach(e => e.textContent = label || "the model");
+  const sel = $("lmsmodel"), cur = sel.value;
+  sel.innerHTML = l.models.map(m => `<option value="${esc(m.key)}">${esc(m.name)} (${m.gb} GB)</option>`).join("");
+  if (cur) sel.value = cur;
+  $("use").disabled = $("use").disabled || !l.models.length;
+  $("lmsloaded").innerHTML = !l.ok ? '<span class="err">LM Studio CLI not reachable.</span>'
+    : !l.running ? "LM Studio is not running. Start it to see your models."
+    : l.loaded.length ? "Loaded in LM Studio: <b>" + l.loaded.map(esc).join(", ") + "</b>" : "Nothing loaded in LM Studio.";
+}
+
 async function refresh() {
   if (busy) return;
   busy = true;
@@ -283,6 +312,10 @@ document.addEventListener("click", e => {
   if (b.dataset.mode) {
     if (b.dataset.mode === "force_all" && !confirm("Keep the model on even while a game or another model runs? Both may slow down or run out of graphics memory.")) return;
     post("/api/mode", {mode: b.dataset.mode, minutes: b.dataset.mode === "auto" ? null : $("minutes").value || null, resume_now: !!b.dataset.now});
+  } else if (b.id === "use") {
+    post("/api/use", {model: $("lmsmodel").value});
+  } else if (b.id === "done") {
+    post("/api/done");
   } else if (b.id === "empty") {
     if (!confirm("Stop every workload on the GPU now, even one you are using? A running image job is stopped and its queue cleared.")) return;
     post("/api/empty");

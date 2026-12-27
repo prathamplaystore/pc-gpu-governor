@@ -157,8 +157,24 @@ class ProcessWorkload(Workload):
                 )
         return True, "fits"
 
-    def start(self, cfg, on_done=None):
-        """Start in the background, at most once per start_backoff_seconds so a refusal never becomes a retry storm."""
+    def output_path(self):
+        """Where the start command's output goes (overwritten on each start). Its last line explains a refusal."""
+        slug = re.sub(r"[^a-z0-9]+", "-", self.name.lower()).strip("-") or "primary"
+        return state.path(f"start-{slug}.log")
+
+    def last_output_line(self):
+        try:
+            with open(self.output_path(), encoding="utf-8", errors="replace") as f:
+                f.seek(max(0, os.path.getsize(self.output_path()) - 4000))
+                lines = [ln.strip() for ln in f.read().splitlines() if ln.strip()]
+            return lines[-1][:200] if lines else ""
+        except OSError:
+            return ""
+
+    def start(self, cfg, on_fail=None):
+        """Start in the background, at most once per start_backoff_seconds so a refusal never becomes a retry storm.
+        on_fail(reason) is called when the start is refused or the program does not come up; the service turns
+        repeats into a single alert (notify.Alerts), so this never messages by itself."""
         if not self.start_cmd or self._starting.is_set() or self.running():
             return False
         if time.time() - self._last_start < cfg["start_backoff_seconds"]:
@@ -167,20 +183,23 @@ class ProcessWorkload(Workload):
         self._last_start = time.time()
         if not ok:
             state.log("start refused", "ACTIVE", f"{self.name}: {why}")
+            if on_fail:
+                on_fail(why)
             return False
         self._starting.set()
 
         def _run():
             try:
-                # No pipes: a server that inherits them would block us until it exits.
-                p = subprocess.Popen(
-                    self.start_cmd,
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=winapi.NO_WINDOW,
-                    cwd=self.spec.get("cwd") or None,
-                )
+                # A file, not a pipe: a server that inherits a pipe would block us until it exits.
+                with open(self.output_path(), "w", encoding="utf-8") as out:
+                    p = subprocess.Popen(
+                        self.start_cmd,
+                        stdin=subprocess.DEVNULL,
+                        stdout=out,
+                        stderr=subprocess.STDOUT,
+                        creationflags=winapi.NO_WINDOW,
+                        cwd=self.spec.get("cwd") or None,
+                    )
                 t0 = time.time()
                 while time.time() - t0 < float(self.spec.get("start_timeout_seconds", 120)):
                     if self.running():
@@ -191,16 +210,20 @@ class ProcessWorkload(Workload):
                     if p.poll() not in (None, 0):
                         break
                     time.sleep(1)
-                state.log(
-                    "start failed",
-                    "ACTIVE",
-                    f"{self.name}: not running after the start command"
-                    + (f" (exit {p.returncode})" if p.returncode not in (None, 0) else ""),
+                said = self.last_output_line()
+                why = (
+                    f"the start command said: {said}"
+                    if said
+                    else "it was not running after the start command"
+                    + (f" (exit {p.returncode})" if p.returncode not in (None, 0) else "")
                 )
-                if on_done:
-                    on_done(f"{self.name} did not start. Check its start command.")
+                state.log("start failed", "ACTIVE", f"{self.name}: {why}")
+                if on_fail:
+                    on_fail(why)
             except Exception as ex:
                 state.log("start failed", "ACTIVE", f"{self.name}: {str(ex)[:160]}")
+                if on_fail:
+                    on_fail(str(ex)[:160])
             finally:
                 self._starting.clear()
 
@@ -211,7 +234,7 @@ class ProcessWorkload(Workload):
 class LMStudioWorkload(Workload):
     type = "lmstudio"
 
-    def _lms(self, *args, timeout=60):
+    def _lms(self, *args, timeout=60, with_errors=False):
         exe = shutil.which("lms") or os.path.join(
             os.path.expanduser("~"), ".lmstudio", "bin", "lms.exe"
         )
@@ -225,7 +248,7 @@ class LMStudioWorkload(Workload):
             stdin=subprocess.DEVNULL,
             creationflags=winapi.NO_WINDOW,
         )
-        return r.returncode, r.stdout or ""
+        return r.returncode, (r.stdout or "") + ((r.stderr or "") if with_errors else "")
 
     def _app_running(self):
         # Only ask LM Studio when this account runs it: the lms CLI may otherwise start it.
@@ -262,6 +285,39 @@ class LMStudioWorkload(Workload):
         except Exception as ex:
             state.log("stop failed", "", f"{self.name}: {str(ex)[:120]}")
             return []
+
+    def __init__(self, spec):
+        super().__init__(spec)
+        self._models = {"at": 0.0, "list": []}
+
+    def models(self, max_age=60):
+        """Downloaded LM Studio LLMs [{key, name, gb}], cached (the list only changes when you download one).
+        Asked only while the app runs: the lms CLI may otherwise start it."""
+        c = self._models
+        if time.time() - c["at"] > max_age and self._app_running():
+            rc, out = self._lms("ls", "--json")
+            try:
+                data = json.loads(out[out.index("[") :]) if rc == 0 else None
+            except ValueError:
+                data = None
+            if data is not None:
+                c["list"] = [
+                    {
+                        "key": m.get("modelKey"),
+                        "name": m.get("displayName") or m.get("modelKey"),
+                        "gb": round((m.get("sizeBytes") or 0) / 2**30, 1),
+                    }
+                    for m in data
+                    if m.get("type") == "llm" and m.get("modelKey")
+                ]
+                c["at"] = time.time()
+        return c["list"]
+
+    def load(self, key, timeout=600):
+        """Load one model (lms load KEY -y). Returns (ok, last line of the CLI's output)."""
+        rc, out = self._lms("load", key, "-y", timeout=timeout, with_errors=True)
+        lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        return rc == 0, (lines[-1] if lines else f"exit {rc}")[:300]
 
 
 class ComfyUIWorkload(Workload):

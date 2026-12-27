@@ -188,14 +188,35 @@ is running; games always win. Next: the model starts 10 min after the game close
 **Empty GPU now** (panel only) stops every workload at once, even one you're using: the model,
 LM Studio and Ollama models, and ComfyUI's running job and queue. Games and other programs are
 listed, never closed. Then your override takes over without the usual wait: Auto brings the
-model back in about a minute, while GPU to me and Pause keep it off. It asks before it runs. You can ignore a GPU program, add or remove people with
-priority, and rescan games from it. It only listens on 127.0.0.1, and its write requests need a
+model back in about a minute, while GPU to me and Pause keep it off. It asks before it runs.
+
+**Use another model** (panel only, shown when an `lmstudio` workload is in your config) is for
+borrowing the GPU for a different model in your own tools. Pick one of your downloaded LM Studio
+models: the governor pauses the model, waits for it to stop, unloads whatever LM Studio has
+loaded, and loads the one you picked, showing each step. **Done** unloads it and gives the GPU
+back at once (Auto, without the quiet wait). If you hold the GPU with GPU to me, it stays yours.
+The model list appears once LM Studio is running.
+
+You can also ignore a GPU program, add or remove people with priority, and rescan games from
+the panel. It only listens on 127.0.0.1, and its write requests need a
 header no other website can send.
 
 ## Notifications, with your own keys
 
 The governor messages you when the model steps aside, pauses or comes back, and when someone
-with priority signs in or leaves. Nothing is sent anywhere unless you set it up:
+with priority signs in or leaves. Nothing is sent anywhere unless you set it up.
+
+**Problems that repeat message you twice, not every minute.** If the model's start is refused
+(not enough free graphics memory, or your start command says no, for example because a small
+model is still loaded elsewhere), the governor keeps retrying every `start_backoff_seconds` but
+sends one message when the refusals start, saying what blocks it (the start command's last
+output line and which workloads are running) and how to clear it, and one more when the model
+starts. Nothing in between. Likewise a workload stopped again on every check (ComfyUI while
+someone with priority is here) is reported once per episode; the usual "is back" or "has left"
+message is the all-clear. The start command's output goes to `start-<name>.log` in the state
+folder, overwritten on each start.
+
+To set it up:
 
 ```json
 "notify": {"webhook_url_env": "AIGOV_WEBHOOK", "command": []}

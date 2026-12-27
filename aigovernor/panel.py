@@ -22,7 +22,13 @@ class Panel:
     def __init__(self, cfg, svc):
         self.cfg, self.svc = cfg, svc
         self._wl = {"at": 0.0, "data": []}
-        self.job = {"running": False, "steps": []}  # the Empty GPU job, shown on the panel
+        self.job = {
+            "running": False,
+            "kind": None,
+            "model": None,
+            "steps": [],
+        }  # Empty GPU / Use model
+        self._lm = {"at": 0.0, "data": None}
         self._lock = threading.Lock()
 
     def _workloads(self):
@@ -99,6 +105,7 @@ class Panel:
             "label": svc.label,
             "explain": dict(getattr(svc, "explain", None) or {}),
             "job": self.job,
+            "lmstudio": self._lmstudio_status(),
             "workloads": self._workloads(),
             "gpu": gpu,
             "vram_used": None if used is None else round(used, 2),
@@ -136,7 +143,7 @@ class Panel:
         with self._lock:
             if self.job["running"]:
                 raise ValueError("Empty GPU is already running")
-            self.job = {"running": True, "steps": []}
+            self.job = {"running": True, "kind": "empty", "model": None, "steps": []}
         threading.Thread(target=self._empty, daemon=True).start()
         return {"ok": True}
 
@@ -204,6 +211,95 @@ class Panel:
             self._step(f"error: {ex}")
         finally:
             self.job["running"] = False
+
+    # ---- Use another model (LM Studio) --------------------------------------------------------------------------
+
+    def _lms_workload(self):
+        return next((w for w in self.svc.secondaries if w.type == "lmstudio"), None)
+
+    def _lmstudio_status(self):
+        """None without an LM Studio workload; else what the "Use another model" card shows (cached 10 s)."""
+        w = self._lms_workload()
+        if w is None:
+            return None
+        if time.time() - self._lm["at"] > 10 or self.job["running"]:
+            try:
+                app = w._app_running()
+                data = {
+                    "running": app,
+                    "loaded": w.loaded() if app else [],
+                    "models": w.models(),
+                    "ok": True,
+                }
+            except Exception as ex:
+                data = {
+                    "running": None,
+                    "loaded": [],
+                    "models": [],
+                    "ok": False,
+                    "error": str(ex)[:120],
+                }
+            self._lm = {"at": time.time(), "data": data}
+        return self._lm["data"]
+
+    def use_model(self, key):
+        """Pause the model, wait for it to stop, unload what LM Studio has loaded, then load `key` there.
+        The pause (not the GPU rules) keeps the model off until you press Done; "GPU to me" stays as it is."""
+        w = self._lms_workload()
+        if w is None:
+            raise ValueError("no LM Studio workload in the config")
+        if key not in {m["key"] for m in w.models()}:
+            raise ValueError("not a downloaded LM Studio model")
+        with self._lock:
+            if self.job["running"]:
+                raise ValueError("another panel job is still running")
+            self.job = {"running": True, "kind": "use", "model": key, "steps": []}
+        threading.Thread(target=self._use, args=(w, key), daemon=True).start()
+        return {"ok": True}
+
+    def _use(self, w, key, stop_wait_s=30):
+        svc, label = self.svc, self.svc.label
+        try:
+            ov = state.set_override("pause", by="panel")
+            state.log(ov["mode"], "", "use another model (panel)")
+            self._step(
+                f"{label} paused" if ov["mode"] == "pause" else f"{label} off (the GPU is yours)"
+            )
+            t0 = time.time()
+            while svc.primary and svc.primary.running() and time.time() - t0 < stop_wait_s:
+                time.sleep(0.5)
+            if svc.primary and svc.primary.running():
+                self._step(f"{label} did not stop within {stop_wait_s} s; load cancelled")
+                return
+            self._step(f"{label} stopped ({time.time() - t0:.0f} s)")
+            done = w.stop()
+            if done:
+                self._step("unloaded " + ", ".join(done))
+            self._step(f"loading {key} in LM Studio (can take a minute)...")
+            ok, said = w.load(key)
+            self._step(f"loaded {key}" if ok else f"load failed: {said}")
+            state.log("use another model", "", f"{key} {'loaded' if ok else 'failed'} (panel)")
+        except Exception as ex:
+            self._step(f"error: {ex}")
+        finally:
+            self._lm["at"] = self._wl["at"] = 0.0
+            self.job["running"] = False
+
+    def done_model(self):
+        """Unload LM Studio and give the GPU back to the model at once (auto, skipping the quiet wait)."""
+        w = self._lms_workload()
+        if w is None:
+            raise ValueError("no LM Studio workload in the config")
+        if self.job["running"]:
+            raise ValueError("a panel job is still running")
+        done = w.stop()
+        ov = self.set_mode("auto", resume_now=True)
+        self.job = {"running": False, "kind": None, "model": None, "steps": []}
+        self._lm["at"] = self._wl["at"] = 0.0
+        state.log(
+            "done with model", "", (", ".join(done) or "nothing loaded") + "; back to auto (panel)"
+        )
+        return {"unloaded": done, "mode": ov["mode"]}
 
     def _edit_list(self, key, name, on):
         names = [n for n in self.cfg.get(key, []) if n.lower() != name.lower()]
@@ -302,6 +398,10 @@ def start(cfg, svc):
                     )
                 if self.path == "/api/rescan":
                     return self._send(200, panel.rescan())
+                if self.path == "/api/use":
+                    return self._send(200, panel.use_model(str(body.get("model"))[:200]))
+                if self.path == "/api/done":
+                    return self._send(200, panel.done_model())
                 if self.path == "/api/empty":
                     return self._send(200, panel.empty())
                 self._send(404, {"error": "not found"})

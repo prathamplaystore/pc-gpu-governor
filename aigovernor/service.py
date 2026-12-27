@@ -31,6 +31,9 @@ class Service:
         self.label = self.primary.name if self.primary else "Local AI"
         self.started_at = 0.0  # when the primary was last started (panel countdown)
         self.explain = {}  # why / next / next_at for the panel (decide.explain)
+        self.alerts = notify.Alerts(self._notify)  # repeating problems: one message on, one off
+        self.start_problem = None  # set by the primary's start thread (on_fail), read by step()
+        self.stop_reported = set()  # "stopped X" already messaged in this trigger episode
 
     # ---- helpers --------------------------------------------------------------------------------------------------
 
@@ -45,6 +48,32 @@ class Service:
             return w.own_pids()
         except Exception:
             return set()
+
+    # ---- the primary's start alert --------------------------------------------------------------------------------
+
+    def _start_failed(self, why):
+        self.start_problem = why
+
+    def _start_alert(self, why):
+        busy = []
+        for w in self.secondaries:
+            try:
+                if w.running():
+                    busy.append(w.name)
+            except Exception:
+                pass
+        return (
+            f"{self.label} can't start: {why}."
+            + (
+                f" Running now: {', '.join(busy)} (under {self.cfg['other_gpu_gb']:g} GB, so the governor does not "
+                "step aside for it, but it can still block the start)."
+                if busy
+                else ""
+            )
+            + " To clear it: unload or close what is blocking it, or press Empty GPU now in the panel."
+            f" The governor keeps trying every {self.cfg['start_backoff_seconds']:g} s and messages you once more"
+            " when it starts."
+        )
 
     # ---- priority users -------------------------------------------------------------------------------------------
 
@@ -207,9 +236,19 @@ class Service:
                     f", {time.time() - launched:.1f} s after the game started" if launched else ""
                 )
                 state.log("model stopped", new, f"{why} (took {time.time() - t0:.2f} s{since})")
-            elif new == "ACTIVE" and not self.primary.running():
-                self.primary.start(cfg, on_done=self._notify)
+            elif (
+                new == "ACTIVE"
+                and not self.primary.running()
+                and self.primary.start(cfg, on_fail=self._start_failed)
+            ):
                 self.started_at = now
+            problem, self.start_problem = self.start_problem, None
+            if problem:
+                self.alerts.raise_("primary_start", self._start_alert(problem))
+            elif self.alerts.is_active("primary_start") and self.primary.running():
+                self.alerts.clear(
+                    "primary_start", f"{self.label} has started: the start problem has cleared."
+                )
 
         load_s = cfg["model_load_seconds"]
         hold_s = cfg["gpu_hold_seconds"] + cfg["gpu_resume_quiet_minutes"] * 60 + load_s
@@ -239,6 +278,12 @@ class Service:
         if prio:
             kinds.add("priority_user")
         stopped = self._enforce_secondaries(kinds, gpu_found, now)
+        # Re-enforcement repeats every priority_enforce_seconds (ComfyUI is "stopped" on every pass while it runs):
+        # message each stop once per episode. The all-clear is the usual "back" / "has left" message.
+        if not kinds:
+            self.stop_reported = set()
+        fresh = [d for d in stopped if d not in self.stop_reported]
+        self.stop_reported |= set(stopped)
         if prio:
             others = self._report_others(prio)
             if others:
@@ -249,15 +294,15 @@ class Service:
                     f"account is off. Stopped: {', '.join(stopped) or 'nothing was running'}."
                     + (f" Still holding GPU memory (not stopped): {others}." if others else "")
                 )
-            elif stopped or others:
+            elif fresh or others:
                 self._notify(
                     f"{time.strftime('%H:%M')}: while the other account is here, the governor stopped: "
-                    f"{', '.join(stopped) or 'nothing'}."
+                    f"{', '.join(fresh) or 'nothing new'}."
                     + (f" Still on the GPU: {others}." if others else "")
                 )
-        elif stopped:
+        elif fresh:
             self._notify(
-                f"Stopped {', '.join(stopped)} because {', '.join(triggers) or 'the GPU is in use'}. "
+                f"Stopped {', '.join(fresh)} because {', '.join(triggers) or 'the GPU is in use'}. "
                 "Start it again yourself when you need it."
             )
 

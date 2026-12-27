@@ -3,6 +3,7 @@
 notify   your phone or chat: a webhook (POST {"text": ...}) and/or a command run with the text as its
          last argument. Put secrets in an environment variable and name it in webhook_url_env, so the
          config file holds no keys.
+alerts   Alerts: a repeating problem messages once when it starts and once when it clears.
 hooks    on_state_change: a command run on every state change with AIGOV_STATE, AIGOV_PREVIOUS and
          AIGOV_REASON in its environment, for anything the governor does not do itself.
 Both run in the background and never block or crash the service.
@@ -12,6 +13,7 @@ import json
 import os
 import subprocess
 import threading
+import time
 import urllib.request
 
 from . import state, winapi
@@ -77,3 +79,30 @@ def state_hook(cfg, new, previous, reason):
             state.log("hook failed", new, str(ex)[:150])
 
     threading.Thread(target=_run, daemon=True).start()
+
+
+class Alerts:
+    """Problems that repeat (a start refused every minute, a workload stopped again on every check) message you
+    once when they start and once when they clear, never in between. `send` is called with the text."""
+
+    def __init__(self, send):
+        self.send, self.active = send, {}
+
+    def is_active(self, key):
+        return key in self.active
+
+    def raise_(self, key, text):
+        """Send text unless this problem is already active. Returns True when a message went out."""
+        if key in self.active:
+            return False
+        self.active[key] = time.time()
+        self.send(text)
+        return True
+
+    def clear(self, key, text=None):
+        """End the problem; send text (if any) only when it was active. Returns True when it was active."""
+        if self.active.pop(key, None) is None:
+            return False
+        if text:
+            self.send(text)
+        return True

@@ -6,7 +6,7 @@ away fast when a game, another AI tool or a person with priority does. Public re
 ## Commands
 
 - Set up: `python -m venv .venv` then `.venv\Scripts\pip install -e ".[dev]"`
-- Test: `.venv/Scripts/python.exe -m pytest -q` (58 tests, about 1 s, no GPU or game needed)
+- Test: `.venv/Scripts/python.exe -m pytest -q` (80 tests, about 2 s, no GPU or game needed)
 - Lint and format: `.venv/Scripts/ruff.exe check .` and `.venv/Scripts/ruff.exe format .`
   (a hook runs both on every edited .py file)
 - Check it all: `/verify`
