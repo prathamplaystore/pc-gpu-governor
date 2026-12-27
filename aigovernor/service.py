@@ -325,8 +325,10 @@ class Service:
                     msg = {
                         "YIELDED": f"{self.label} stepped aside: {why}.",
                         "PAUSED": f"{self.label} paused ({why}).",
+                        # Not while its start is refused: "has started" is the all-clear then.
                         "ACTIVE": f"{self.label} is back."
                         if self.state in ("YIELDED", "PAUSED")
+                        and not self.alerts.is_active("primary_start")
                         else "",
                     }[new]
                     if msg:

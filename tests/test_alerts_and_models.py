@@ -268,3 +268,18 @@ def test_status_lists_lmstudio_models(lms_panel):
     p, *_ = lms_panel
     lm = p._lmstudio_status()
     assert lm["running"] and lm["loaded"] == ["old-model"] and lm["models"][0]["key"] == "qwen3-14b"
+
+
+def test_no_is_back_message_while_the_start_is_refused(svc_rig):
+    svc, primary, _small, sent = svc_rig
+    t = time.time()
+    state.set_override("pause")
+    svc.step(now=t)
+    state.set_override("auto")
+    for i in range(1, 6):
+        svc.step(now=t + i)
+    assert not any("is back" in m for m in sent)
+    assert len([m for m in sent if "can't start" in m]) == 1
+    primary.allow = True
+    svc.step(now=t + 10)
+    assert [m for m in sent if "has started" in m] and not any("is back" in m for m in sent)
