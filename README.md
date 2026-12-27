@@ -1,4 +1,4 @@
-# ai-governor
+# pc-gpu-governor
 
 **A GPU governor for local AI on a shared Windows PC.** Your local model gets the graphics card
 whenever nobody else needs it, and steps aside the moment somebody does: a game, a render, another
@@ -11,7 +11,7 @@ game starts ──> model killed in under a second ──> game closes ──> 1
 No more alt-tabbing to stop a 12 GB model before you launch a game, and no more shouting
 "is your AI thing running?" across the house.
 
-![The ai-governor panel while the model is running](docs/img/panel-active.png)
+![The pc-gpu-governor panel while the model is running](docs/img/panel-active.png)
 
 | A game started | Someone with priority signed in | "GPU to me now" |
 |---|---|---|
@@ -22,7 +22,7 @@ Screenshots use sample data from `scripts/demo_panel.py`.</sub>
 
 ## How it started
 
-ai-governor began in **October 2026** on one home PC with one 16 GB graphics card, shared
+pc-gpu-governor began in **October 2026** on one home PC with one 16 GB graphics card, shared
 between a local assistant model, a Steam library, ComfyUI image pipelines, LM Studio, and more
 than one person.
 
@@ -71,12 +71,13 @@ flap.
 Windows 10 or 11 and Python 3.10 or newer.
 
 ```bash
-pip install git+https://github.com/prathamplaystore/ai-governor
+pip install git+https://github.com/prathamplaystore/pc-gpu-governor
 aigov init      # writes a config with your games and GPU size filled in
 ```
 
-`init` prints where the config lives (`%LOCALAPPDATA%\ai-governor\config.json`). Open it and
-switch on (`"enabled": true`) the workloads you use, then:
+`init` prints where the config lives (`%LOCALAPPDATA%\ai-governor\config.json`; the data folder keeps
+the project's original name so existing setups carry on). Open it
+and switch on (`"enabled": true`) the workloads you use, then:
 
 ```bash
 aigov check     # validates the config and shows what the governor can see right now
@@ -113,7 +114,7 @@ and `aigov status` answers scripts and agents while it runs:
 So it runs quietly in the background (`pythonw` has no console window):
 
 ```bash
-schtasks /Create /TN "ai-governor" /SC ONLOGON /RL LIMITED /TR "pythonw -m aigovernor run"
+schtasks /Create /TN "pc-gpu-governor" /SC ONLOGON /RL LIMITED /TR "pythonw -m aigovernor run"
 ```
 
 Run this as yourself, not as administrator: the governor only ever touches processes owned by

@@ -49,7 +49,7 @@ def server(cfg):
 
 def test_page_and_status_are_served(server):
     status, page = server("GET", "/")
-    assert status == 200 and b"AI Governor" in page
+    assert status == 200 and b"PC GPU Governor" in page
     status, st = server("GET", "/api/status")
     assert status == 200 and st["label"] == "My model" and st["state"] == "STALE"
 

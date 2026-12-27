@@ -1,8 +1,8 @@
 ---
-description: Lint, format-check and test ai-governor, then smoke-test the CLI and panel
+description: Lint, format-check and test pc-gpu-governor, then smoke-test the CLI and panel
 ---
 
-Check that the current state of ai-governor works. Run each step even if an earlier one fails,
+Check that the current state of pc-gpu-governor works. Run each step even if an earlier one fails,
 then report a short pass/fail table and the exact failing output for anything that failed.
 
 1. Lint: `.venv/Scripts/ruff.exe check .`

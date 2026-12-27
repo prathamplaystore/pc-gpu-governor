@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ai-governor"
+name = "pc-gpu-governor"
 version = "0.1.0"
 description = "GPU governor for local AI on a shared Windows PC: games, other GPU programs and other people get the GPU first"
 readme = "README.md"

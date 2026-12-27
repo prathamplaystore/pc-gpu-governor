@@ -1,4 +1,4 @@
-# ai-governor
+# pc-gpu-governor
 
 A Windows service that gives the GPU to a local AI model when nobody else needs it, and takes it
 away fast when a game, another AI tool or a person with priority does. Public repo, MIT.

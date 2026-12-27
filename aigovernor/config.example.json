@@ -1,5 +1,5 @@
 {
-  "_comment": "ai-governor config. Every key is optional: anything left out uses the default. Keys starting with _ are notes. After editing, run `aigov check`.",
+  "_comment": "pc-gpu-governor config. Every key is optional: anything left out uses the default. Keys starting with _ are notes. After editing, run `aigov check`.",
   "panel_port": 8099,
   "vram_total_gb": 16.0,
 

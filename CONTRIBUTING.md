@@ -1,4 +1,4 @@
-# Contributing to ai-governor
+# Contributing to pc-gpu-governor
 
 Thanks for wanting to help. Ideas, bug reports and pull requests are all welcome.
 

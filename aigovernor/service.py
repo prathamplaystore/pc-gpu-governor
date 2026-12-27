@@ -311,7 +311,7 @@ def run(cfg_path=None):
                 and psutil.pid_exists(old)
                 and "aigov" in " ".join(psutil.Process(old).cmdline()).lower()
             ):
-                print(f"ai-governor is already running (pid {old})")
+                print(f"pc-gpu-governor is already running (pid {old})")
                 return 1
         except (ValueError, psutil.Error, OSError):
             pass
